@@ -1,0 +1,33 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "stieam.gravity-hint",
+	"name": "Gravity Hint",
+	"version": "v1.0.0",
+	"developer": "Stieam",
+	"description": "Shows your current gravity and the next gravity-changing portal, orb, or pad during gameplay.",
+	"tags": [
+		"gameplay",
+		"utility",
+		"cheat"
+	],
+	"links": {
+		"source": "https://github.com/stieam/gravity-hint"
+	},
+	"dependencies": {
+		"geode.node-ids": ">=v1.23.3"
+	},
+	"settings": {
+		"enabled": {
+			"type": "bool",
+			"name": "Enable Gravity Hint",
+			"description": "Show current gravity and next gravity change during gameplay",
+			"default": true
+		}
+	}
+}

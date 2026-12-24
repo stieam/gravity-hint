@@ -1,0 +1,2 @@
+you cant understand what gravity now???? this mod will help ya! The mod is showing current gravity and what gravity is next, i dont know if that is cheat, but i think so. u can turn it off in settings of the level!
+!MY FIRST MOD!
