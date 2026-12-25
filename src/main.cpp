@@ -47,6 +47,8 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
         bool m_objectsCollected = false;
         GameObject* m_lastNextObj = nullptr;
         bool m_lastUpsideDown = false;
+        bool m_lastWasHidden = false;
+        float m_totalLevelTime = 0.0f;
     };
 
     bool isGravityChanger(GameObject* obj) {
@@ -75,6 +77,11 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
             || id == 3005;
     }
 
+    bool isObjectHidden(GameObject* obj) {
+        if (!obj) return false;
+        return obj->m_isHide || obj->m_isGroupDisabled || !obj->isVisible() || obj->getOpacity() < 15;
+    }
+
     void collectGravityObjects() {
         if (m_fields->m_objectsCollected || !m_objects || m_objects->count() == 0) return;
 
@@ -89,7 +96,30 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
             return a->getPositionX() < b->getPositionX();
         });
 
+        if (m_levelLength > 0.0f) {
+            m_fields->m_totalLevelTime = this->timeForPos({m_levelLength, 0.0f}, 0, 0, false, 0);
+        }
+
         m_fields->m_objectsCollected = true;
+    }
+
+    std::string getObjectPercentText(GameObject* obj) {
+        if (!obj || m_levelLength <= 0.0f) return "0%";
+
+        float rawPercent = 0.0f;
+        if (m_fields->m_totalLevelTime > 0.0f) {
+            float objTime = this->timeForPos(obj->getPosition(), 0, 0, false, 0);
+            rawPercent = (objTime / m_fields->m_totalLevelTime) * 100.0f;
+        } else {
+            rawPercent = (obj->getPositionX() / m_levelLength) * 100.0f;
+        }
+
+        rawPercent = std::clamp(rawPercent, 0.0f, 100.0f);
+
+        if (GameManager::get()->getGameVariable("0126")) {
+            return fmt::format("{:.2f}%", rawPercent);
+        }
+        return fmt::format("{}%", static_cast<int>(rawPercent));
     }
 
     bool init(GJGameLevel* level, bool useReplay) {
@@ -106,36 +136,36 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
         m_fields->m_container->setZOrder(100);
         this->addChild(m_fields->m_container);
 
-        auto bg = CCLayerColor::create({0, 0, 0, 110}, 235.0f, 92.0f);
+        auto bg = CCLayerColor::create({0, 0, 0, 110}, 255.0f, 92.0f);
         bg->setPosition({0.0f, 0.0f});
         m_fields->m_container->addChild(bg, -1);
 
         auto nextTitle = CCLabelBMFont::create("next gravity is:", "bigFont.fnt");
         nextTitle->setScale(0.30f);
         nextTitle->setAnchorPoint({0.5f, 1.0f});
-        nextTitle->setPosition({60.0f, 86.0f});
+        nextTitle->setPosition({70.0f, 86.0f});
         m_fields->m_container->addChild(nextTitle);
 
         m_fields->m_nextObjectSprite = CCSprite::create();
-        m_fields->m_nextObjectSprite->setPosition({60.0f, 48.0f});
+        m_fields->m_nextObjectSprite->setPosition({70.0f, 48.0f});
         m_fields->m_container->addChild(m_fields->m_nextObjectSprite);
 
         m_fields->m_nextGravValue = CCLabelBMFont::create("none", "bigFont.fnt");
-        m_fields->m_nextGravValue->setScale(0.26f);
+        m_fields->m_nextGravValue->setScale(0.22f);
         m_fields->m_nextGravValue->setAnchorPoint({0.5f, 1.0f});
-        m_fields->m_nextGravValue->setPosition({60.0f, 20.0f});
+        m_fields->m_nextGravValue->setPosition({70.0f, 20.0f});
         m_fields->m_container->addChild(m_fields->m_nextGravValue);
 
         auto currTitle = CCLabelBMFont::create("current gravity:", "bigFont.fnt");
         currTitle->setScale(0.30f);
         currTitle->setAnchorPoint({0.5f, 1.0f});
-        currTitle->setPosition({175.0f, 86.0f});
+        currTitle->setPosition({192.0f, 86.0f});
         m_fields->m_container->addChild(currTitle);
 
         m_fields->m_currentGravValue = CCLabelBMFont::create("normal", "bigFont.fnt");
         m_fields->m_currentGravValue->setScale(0.32f);
         m_fields->m_currentGravValue->setAnchorPoint({0.5f, 1.0f});
-        m_fields->m_currentGravValue->setPosition({175.0f, 56.0f});
+        m_fields->m_currentGravValue->setPosition({192.0f, 56.0f});
         m_fields->m_container->addChild(m_fields->m_currentGravValue);
 
         collectGravityObjects();
@@ -182,9 +212,12 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
             }
         }
 
-        if (nextObj != m_fields->m_lastNextObj || isUpsideDown != m_fields->m_lastUpsideDown) {
+        bool isHidden = isObjectHidden(nextObj);
+
+        if (nextObj != m_fields->m_lastNextObj || isUpsideDown != m_fields->m_lastUpsideDown || isHidden != m_fields->m_lastWasHidden) {
             m_fields->m_lastNextObj = nextObj;
             m_fields->m_lastUpsideDown = isUpsideDown;
+            m_fields->m_lastWasHidden = isHidden;
 
             if (!nextObj) {
                 m_fields->m_nextGravValue->setString("none");
@@ -194,37 +227,33 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
                 return;
             }
 
-            int percent = 0;
-            if (m_levelLength > 0.0f) {
-                float rawPercent = (nextObj->getPositionX() / m_levelLength) * 100.0f;
-                percent = static_cast<int>(std::clamp(rawPercent, 0.0f, 100.0f));
-            }
-
+            std::string percentStr = getObjectPercentText(nextObj);
+            std::string hiddenSuffix = isHidden ? " (Hidden)" : "";
             auto type = nextObj->m_objectType;
             int nextId = nextObj->m_objectID;
             std::string flippedResult = isUpsideDown ? "normal" : "upside down";
 
             if (type == GameObjectType::NormalGravityPortal || nextId == 10) {
-                m_fields->m_nextGravValue->setString(fmt::format("normal ({}%)", percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("normal ({}){}", percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(10, 0.38f);
             } else if (type == GameObjectType::InverseGravityPortal || nextId == 11) {
-                m_fields->m_nextGravValue->setString(fmt::format("upside down ({}%)", percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("upside down ({}){}", percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(11, 0.38f);
             } else if (nextId == 2926) {
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", flippedResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", flippedResult, percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(2926, 0.38f, {100, 255, 100});
             } else if (type == GameObjectType::GravityRing || nextId == 84) {
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", flippedResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", flippedResult, percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(84, 0.58f, {80, 180, 255});
             } else if (type == GameObjectType::GreenRing || nextId == 1022) {
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", flippedResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", flippedResult, percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(1022, 0.58f, {80, 255, 120});
             } else if (nextId == 1751) {
                 float rot = nextObj->getRotation();
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", flippedResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", flippedResult, percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(1751, 0.58f, {255, 100, 255}, rot);
             } else if (type == GameObjectType::GravityPad || nextId == 67) {
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", flippedResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", flippedResult, percentStr, hiddenSuffix).c_str());
                 copyObjectVisual(67, 0.62f, {80, 180, 255});
             } else if (nextId == 3004 || nextId == 3005 || type == GameObjectType::SpiderPad) {
                 float rot = std::fmod(nextObj->getRotation(), 360.0f);
@@ -232,11 +261,11 @@ class $modify(GravityHintPlayLayer, PlayLayer) {
                 bool pointsDown = (rot > 90.0f && rot < 270.0f);
 
                 std::string spiderResult = pointsDown ? "normal" : "upside down";
-                m_fields->m_nextGravValue->setString(fmt::format("{} ({}%)", spiderResult, percent).c_str());
+                m_fields->m_nextGravValue->setString(fmt::format("{} ({}){}", spiderResult, percentStr, hiddenSuffix).c_str());
                 int visualId = (nextId == 3005 || type == GameObjectType::SpiderPad) ? 3005 : 3004;
                 float scale = (visualId == 3004) ? 0.58f : 0.62f;
                 copyObjectVisual(visualId, scale, {255, 120, 255}, rot);
             }
-        }
+       }
     }
 };
